@@ -8,7 +8,38 @@ function logged(u){user=u;$("#guestLabel").hidden=true;$("#accountBtn").textCont
 async function loadChats(){if(!token)return;let d=await api("/api/conversations");$("#chatList").innerHTML="";d.conversations.forEach(c=>{let b=document.createElement("button");b.textContent=c.title;b.className=c.id===current?"selected":"";b.onclick=()=>openChat(c.id);$("#chatList").append(b)});if(!current&&d.conversations[0])await openChat(d.conversations[0].id)}
 async function openChat(id){current=id;let d=await api("/api/conversations/"+id);$("#messages").innerHTML="";$("#welcome").hidden=!!d.messages.length;d.messages.forEach(add);await loadChats();$("#chat").scrollTop=$("#chat").scrollHeight;sidebarClose()}
 async function newChat(){if(token){let d=await api("/api/conversations",{method:"POST",body:JSON.stringify({})});current=d.conversation.id;await loadChats()}else{current=null;guestHistory=[]}$("#messages").innerHTML="";$("#welcome").hidden=false;$("#chat").scrollTop=0;sidebarClose()}
-function add(m){let el=document.createElement("div");el.className="message "+m.role;let a=document.createElement("div");a.className="avatar";a.textContent=m.role==="assistant"?"D":(user?.name?.[0]?.toUpperCase()||"V");let c=document.createElement("div"),r=document.createElement("div"),p=document.createElement("div");r.className="role";r.textContent=m.role==="assistant"?"DEKAL IA":"Vous";p.textContent=m.content;c.append(r,p);el.append(a,c);$("#messages").append(el);return el}
+function renderMarkdown(target,source){
+ const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+ let text=String(source??"").replace(/\r\n?/g,"\n");
+ const blocks=[];
+ text=text.replace(/```([\w+-]*)\n([\s\S]*?)```/g,(_,lang,code)=>{const i=blocks.length;blocks.push({lang,code});return "\n@@CODE"+i+"@@\n";});
+ const inline=s=>esc(s)
+ .replace(/`([^`\n]+)`/g,'<code>$1</code>')
+ .replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>")
+ .replace(/__(.+?)__/g,"<strong>$1</strong>")
+ .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g,"$1<em>$2</em>")
+ .replace(/(^|[^_])_([^_\n]+)_(?!_)/g,"$1<em>$2</em>")
+ .replace(/~~(.+?)~~/g,"<del>$1</del>")
+ .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+ const lines=text.split("\n");let html="",para=[],list=null;
+ const flush=()=>{if(para.length){html+="<p>"+para.map(inline).join("<br>")+"</p>";para=[]}};
+ const closeList=()=>{if(list){html+=list==="ul"?"</ul>":"</ol>";list=null}};
+ for(const line of lines){const t=line.trim();let m;
+ if(!t){flush();closeList();continue}
+ if((m=t.match(/^@@CODE(\d+)@@$/))){flush();closeList();const b=blocks[Number(m[1])];html+='<div class="code-block"><div class="code-head"><span>'+esc(b.lang||"Code")+'</span><button type="button" class="copy-code">Copier</button></div><pre><code>'+esc(b.code.replace(/\n$/,""))+'</code></pre></div>';continue}
+ if(/^([-*_])\1\1+$/.test(t)){flush();closeList();html+="<hr>";continue}
+ if((m=t.match(/^(#{1,6})\s+(.+)$/))){flush();closeList();const n=m[1].length;html+="<h"+n+">"+inline(m[2])+"</h"+n+">";continue}
+ if((m=t.match(/^\s*[-*+]\s+(.+)$/))){flush();if(list!=="ul"){closeList();html+="<ul>";list="ul"}html+="<li>"+inline(m[1])+"</li>";continue}
+ if((m=t.match(/^\s*\d+[.)]\s+(.+)$/))){flush();if(list!=="ol"){closeList();html+="<ol>";list="ol"}html+="<li>"+inline(m[1])+"</li>";continue}
+ if(t.startsWith("&gt; ")||t.startsWith("> ")){flush();closeList();html+="<blockquote>"+inline(t.replace(/^&gt; |^> /,""))+"</blockquote>";continue}
+ closeList();para.push(line);
+ }
+ flush();closeList();
+ html=html.replace(/@@CODE(\d+)@@/g,(_,i)=>{const b=blocks[Number(i)];return '<div class="code-block"><div class="code-head"><span>'+esc(b.lang||"Code")+'</span><button type="button" class="copy-code">Copier</button></div><pre><code>'+esc(b.code.replace(/\n$/,""))+'</code></pre></div>'});
+ target.innerHTML=html;
+ target.querySelectorAll(".copy-code").forEach(btn=>btn.onclick=()=>{const code=btn.closest(".code-block").querySelector("pre code").textContent;navigator.clipboard?.writeText(code).then(()=>{btn.textContent="Copié";setTimeout(()=>btn.textContent="Copier",1500)}).catch(()=>{btn.textContent="Copie impossible"})});
+}
+function add(m){let el=document.createElement("div");el.className="message "+m.role;let a=document.createElement("div");a.className="avatar";a.textContent=m.role==="assistant"?"D":(user?.name?.[0]?.toUpperCase()||"V");let c=document.createElement("div"),r=document.createElement("div"),p=document.createElement("div");r.className="role";r.textContent=m.role==="assistant"?"DEKAL IA":"Vous";p.className="message-content";if(m.role==="assistant")renderMarkdown(p,m.content);else p.textContent=m.content;c.append(r,p);el.append(a,c);$("#messages").append(el);return el}
 async function send(raw){let text=raw.trim();if(!text||busy)return;busy=true;$("#sendBtn").disabled=true;$("#welcome").hidden=true;add({role:"user",content:text});$("#prompt").value="";$("#prompt").style.height="auto";let wait=add({role:"assistant",content:"Réflexion en cours…"});try{let d;if(token){if(!current){let c=await api("/api/conversations",{method:"POST",body:JSON.stringify({})});current=c.conversation.id}d=await api("/api/chat/"+current,{method:"POST",body:JSON.stringify({message:text})})}else{guestHistory.push({role:"user",content:text});d=await api("/api/guest-chat",{method:"POST",body:JSON.stringify({messages:guestHistory.slice(-20)})});guestHistory.push({role:"assistant",content:d.reply})}wait.remove();add({role:"assistant",content:d.reply});if(token)await loadChats()}catch(e){wait.remove();add({role:"assistant",content:e.message});if(!token&&guestHistory.at(-1)?.role==="user")guestHistory.pop()}finally{busy=false;$("#sendBtn").disabled=false;$("#chat").scrollTop=$("#chat").scrollHeight}}
 $("#composer").onsubmit=e=>{e.preventDefault();send($("#prompt").value)};$("#prompt").oninput=e=>{e.target.style.height="auto";e.target.style.height=Math.min(e.target.scrollHeight,180)+"px"};$("#prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("#composer").requestSubmit()}};
 document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>send(b.dataset.prompt));$("#newChat").onclick=()=>newChat().catch(e=>note(e.message));
