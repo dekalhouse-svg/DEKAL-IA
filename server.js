@@ -34,6 +34,18 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_conversation_idx ON messages(conversation_id, id);
 CREATE INDEX IF NOT EXISTS conversations_user_idx ON conversations(user_id, updated_at DESC);
+UPDATE conversations c
+SET title = LEFT(
+  COALESCE(
+    (SELECT regexp_replace(trim(m.content), '[[:space:]]+', ' ', 'g')
+     FROM messages m
+     WHERE m.conversation_id = c.id AND m.role = 'user'
+     ORDER BY m.id ASC LIMIT 1),
+    'Nouveau chat'
+  ), 60
+)
+WHERE c.title = 'Nouveau chat'
+  AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user');
 CREATE TABLE IF NOT EXISTS user_memories (
  id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  memory TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -100,6 +112,10 @@ app.post("/api/chat/:id",auth,async(req,res)=>{
  const c=await pool.query("SELECT id FROM conversations WHERE id=$1 AND user_id=$2",[req.params.id,req.user.id]);
  if(!c.rows[0]) return res.status(404).json({error:"Conversation introuvable."});
  await pool.query("INSERT INTO messages(conversation_id,role,content) VALUES($1,'user',$2)",[req.params.id,text]);
+ await pool.query(
+  "UPDATE conversations SET title=LEFT(regexp_replace(trim($2), '[[:space:]]+', ' ', 'g'),60), updated_at=NOW() WHERE id=$1 AND title='Nouveau chat'",
+  [req.params.id,text]
+ );
  const history=await pool.query("SELECT role,content FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 20",[req.params.id]);
  const memories=await pool.query("SELECT memory FROM user_memories WHERE user_id=$1 ORDER BY id DESC LIMIT 10",[req.user.id]);
  const msgs=[{role:"system",content:"Tu es DEKAL IA, un assistant virtuel indépendant créé par DEKAL HOUSE. Ton nom est exclusivement DEKAL IA. Ne te présente jamais sous le nom Flint, Recursive, OpenRouter, ni sous le nom d’un fournisseur ou d’un modèle. Si on te demande qui tu es ou qui t’a créé, réponds que tu es DEKAL IA, créé par DEKAL HOUSE. Ne prétends pas être ChatGPT ou un autre assistant. Réponds dans la langue de l’utilisateur, avec naturel et précision."},...history.rows.reverse().map(m=>({role:m.role,content:m.content}))];
