@@ -88,7 +88,7 @@ app.post("/api/guest-chat",rateLimit({windowMs:60000,limit:8}),async(req,res)=>{
   if(!process.env.OPENROUTER_API_KEY)return res.status(503).json({error:"Service momentanément indisponible."});
   const messages=(Array.isArray(req.body.messages)?req.body.messages:[]).slice(-20).filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.content==="string"&&m.content.length<=12000).map(m=>({role:m.role,content:m.content}));
   if(!messages.length||messages.at(-1).role!=="user")return res.status(400).json({error:"Message invalide."});
-  const r=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+process.env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":process.env.APP_URL||"https://dekal-ia.onrender.com","X-Title":"DEKAL IA"},body:JSON.stringify({model:process.env.DEFAULT_MODEL||"openai/gpt-oss-20b:free",messages:[{role:"system",content:"Tu es DEKAL IA, un assistant utile, clair et honnête. Réponds dans la langue de l'utilisateur."},...messages],temperature:.7})});
+  const r=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+process.env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":process.env.APP_URL||"https://dekal-ia.onrender.com","X-Title":"DEKAL IA"},body:JSON.stringify({model:"openrouter/free",messages:[{role:"system",content:"Tu es DEKAL IA, un assistant utile, clair et honnête. Réponds dans la langue de l'utilisateur."},...messages],temperature:.7})});
   const d=await r.json();if(!r.ok)return res.status(r.status).json({error:d.error?.message||"Service IA indisponible."});
   res.json({reply:d.choices?.[0]?.message?.content||"Je n'ai pas reçu de réponse."});
  }catch{res.status(502).json({error:"Impossible de joindre le service IA."});}
@@ -105,7 +105,7 @@ app.post("/api/chat/:id",auth,async(req,res)=>{
  const msgs=history.rows.reverse().map(m=>({role:m.role,content:m.content}));
  if(memories.rows.length) msgs.unshift({role:"system",content:"Souvenirs enregistrés pour cet utilisateur : "+memories.rows.map(x=>x.memory).join("\n")+". Utilise-les uniquement si pertinents."});
  try {
-  const response=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+process.env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":process.env.APP_URL||"https://dekal-ia.onrender.com","X-Title":"DEKAL IA"},body:JSON.stringify({model:model||process.env.DEFAULT_MODEL||"openai/gpt-oss-20b:free",messages:msgs,temperature:0.7})});
+  const response=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+process.env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":process.env.APP_URL||"https://dekal-ia.onrender.com","X-Title":"DEKAL IA"},body:JSON.stringify({model:"openrouter/free",messages:msgs,temperature:0.7})});
   const data=await response.json();
   if(!response.ok) return res.status(response.status).json({error:data.error?.message||"Erreur du fournisseur IA."});
   const answer=data.choices?.[0]?.message?.content||"Je n'ai pas reçu de réponse.";
