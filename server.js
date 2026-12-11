@@ -83,6 +83,16 @@ app.get("/api/conversations/:id",auth,async(req,res)=>{
 app.delete("/api/conversations/:id",auth,async(req,res)=>{
  const r=await pool.query("DELETE FROM conversations WHERE id=$1 AND user_id=$2",[req.params.id,req.user.id]); res.json({deleted:r.rowCount>0});
 });
+app.post("/api/guest-chat",rateLimit({windowMs:60000,limit:8}),async(req,res)=>{
+ try{
+  if(!process.env.OPENROUTER_API_KEY)return res.status(503).json({error:"Service momentanément indisponible."});
+  const messages=(Array.isArray(req.body.messages)?req.body.messages:[]).slice(-20).filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.content==="string"&&m.content.length<=12000).map(m=>({role:m.role,content:m.content}));
+  if(!messages.length||messages.at(-1).role!=="user")return res.status(400).json({error:"Message invalide."});
+  const r=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+process.env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":process.env.APP_URL||"https://dekal-ia.onrender.com","X-Title":"DEKAL IA"},body:JSON.stringify({model:process.env.DEFAULT_MODEL||"openai/gpt-oss-20b:free",messages:[{role:"system",content:"Tu es DEKAL IA, un assistant utile, clair et honnête. Réponds dans la langue de l'utilisateur."},...messages],temperature:.7})});
+  const d=await r.json();if(!r.ok)return res.status(r.status).json({error:d.error?.message||"Service IA indisponible."});
+  res.json({reply:d.choices?.[0]?.message?.content||"Je n'ai pas reçu de réponse."});
+ }catch{res.status(502).json({error:"Impossible de joindre le service IA."});}
+});
 app.post("/api/chat/:id",auth,async(req,res)=>{
  const text=String(req.body.message||"").trim(), model=String(req.body.model||"");
  if(!text || text.length>20000) return res.status(400).json({error:"Message vide ou trop long."});
